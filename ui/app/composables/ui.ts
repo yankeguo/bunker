@@ -1,11 +1,15 @@
 export const uiCard = {
-  header: "py-2 px-3",
-  body: "py-2 px-3",
-  footer: "py-2 px-3",
+  header: "px-4 py-3",
+  body: "p-4",
+  footer: "px-4 py-3",
+};
+
+export const uiTableCard = {
+  body: "p-0 sm:p-0",
 };
 
 export const useUIOptions = () => {
-  return useAsyncData<{ ssh_host?: string; ssh_port?: string }>(
+  return useAsyncData<BUIOptions>(
     "ui-options",
     () => $fetch("/backend/ui_options"),
     {

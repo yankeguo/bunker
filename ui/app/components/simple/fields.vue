@@ -8,12 +8,10 @@ defineProps<{
 </script>
 
 <template>
-  <template v-for="field in fields" v-bind:key="field.name">
-    <div class="mb-1">
-      <label class="text-highlighted font-semibold">{{ field.name }}</label>
+  <dl class="divide-y divide-default">
+    <div v-for="field in fields" :key="field.name" class="py-2.5 first:pt-0 last:pb-0">
+      <dt class="text-xs font-medium text-muted">{{ field.name }}</dt>
+      <dd class="mt-0.5 text-sm font-medium text-highlighted break-all">{{ field.content || "—" }}</dd>
     </div>
-    <div class="mb-2">
-      <span class="text-muted">{{ field.content }}</span>
-    </div>
-  </template>
+  </dl>
 </template>

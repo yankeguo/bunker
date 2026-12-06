@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { FormError, FormSubmitEvent, TableColumn } from "@nuxt/ui";
 import { guardWorking } from "~/composables/error";
-import { fill } from "~/utils/format";
+import { fill, formatTime } from "~/utils/format";
 
 const { $t } = useNuxtApp();
 
@@ -12,7 +12,16 @@ definePageMeta({
 const { data: users, refresh: refreshUsers } = await useUsers();
 const { data: currentUser } = await useCurrentUser();
 
-const columns: TableColumn<any>[] = [
+const search = ref("");
+
+const filteredUsers = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  const list = users.value.users || [];
+  if (!q) return list;
+  return list.filter((item) => item.id.toLowerCase().includes(q));
+});
+
+const columns: TableColumn<BUser>[] = [
   {
     accessorKey: "id",
     header: $t("common.user_id"),
@@ -22,41 +31,51 @@ const columns: TableColumn<any>[] = [
     header: $t("common.user_role"),
   },
   {
+    id: "visited_at",
+    header: $t("users.last_active"),
+  },
+  {
     id: "actions",
   },
 ];
 
 const state = reactive<{
-  id?: string;
-  password?: string;
+  id: string;
+  password: string;
 }>({
-  id: undefined,
-  password: undefined,
+  id: "",
+  password: "",
 });
 
-const validate = (state: any): FormError[] => {
-  const errors = [];
-  if (!state.id) errors.push({ name: "id", message: $t("common.required") });
-  if (!state.password) errors.push({ name: "password", message: $t("common.required") });
+const validate = (formState: typeof state): FormError[] => {
+  const errors: FormError[] = [];
+  if (!formState.id.trim()) errors.push({ name: "id", message: $t("common.required") });
+  if (!formState.password) errors.push({ name: "password", message: $t("common.required") });
+  else if (formState.password.length < 6) errors.push({ name: "password", message: $t("profile.password_too_short") });
   return errors;
 };
 
 const working = ref(0);
 
-async function onSubmit(event: FormSubmitEvent<any>) {
+async function onSubmit(event: FormSubmitEvent<typeof state>) {
   await guardWorking(working, async () => {
     await $fetch("/backend/users/create", {
       method: "POST",
-      body: event.data,
+      body: {
+        id: event.data.id.trim(),
+        password: event.data.password,
+      },
     });
 
-    state.password = undefined;
+    state.id = "";
+    state.password = "";
     await refreshUsers();
+    useToast().add({ title: $t("users.saved"), color: "success" });
   });
 }
 
 async function updateUser(id: string, { is_admin, is_blocked }: { is_admin?: boolean; is_blocked?: boolean }) {
-  const actions = [];
+  const actions: string[] = [];
 
   if (typeof is_admin === "boolean") {
     actions.push(is_admin ? $t("users.assign_admin") : $t("users.revoke_admin"));
@@ -66,9 +85,13 @@ async function updateUser(id: string, { is_admin, is_blocked }: { is_admin?: boo
     actions.push(is_blocked ? $t("users.disable") : $t("users.enable"));
   }
 
-  if (!confirm(fill($t("users.confirm_update"), { actions: actions.join(", "), id }))) {
-    return;
-  }
+  const ok = await useConfirm({
+    title: actions.join(", "),
+    description: fill($t("users.confirm_update"), { actions: actions.join(", "), id }),
+    confirmLabel: $t("common.confirm"),
+    confirmColor: is_blocked || is_admin === false ? "error" : "primary",
+  });
+  if (!ok) return;
 
   await guardWorking(working, async () => {
     await $fetch("/backend/users/update", {
@@ -77,6 +100,7 @@ async function updateUser(id: string, { is_admin, is_blocked }: { is_admin?: boo
     });
 
     await refreshUsers();
+    useToast().add({ title: $t("users.updated"), color: "success" });
   });
 }
 </script>
@@ -86,18 +110,28 @@ async function updateUser(id: string, { is_admin, is_blocked }: { is_admin?: boo
     <template #left>
       <UCard :ui="uiCard">
         <template #header>
-          <div class="flex flex-row items-center">
-            <UIcon name="i-mdi-user-plus" class="me-1" />
+          <div class="flex flex-row items-center gap-1.5 font-medium">
+            <UIcon name="i-mdi-user-plus" class="size-4" />
             <span>{{ $t("users.add_update_user") }}</span>
           </div>
         </template>
         <UForm :validate="validate" :state="state" class="space-y-4" @submit="onSubmit">
           <UFormField :label="$t('common.user_id')" name="id">
-            <UInput v-model="state.id" :placeholder="$t('users.input_user_id')" />
+            <UInput
+              v-model="state.id"
+              :placeholder="$t('users.input_user_id')"
+              autocapitalize="off"
+              spellcheck="false"
+            />
           </UFormField>
 
-          <UFormField :label="$t('common.password')" name="password">
-            <UInput v-model="state.password" type="password" :placeholder="$t('users.input_password')" />
+          <UFormField :label="$t('common.password')" name="password" :hint="$t('users.password_rule')">
+            <UInput
+              v-model="state.password"
+              type="password"
+              autocomplete="new-password"
+              :placeholder="$t('users.input_password')"
+            />
           </UFormField>
 
           <UButton
@@ -111,77 +145,120 @@ async function updateUser(id: string, { is_admin, is_blocked }: { is_admin?: boo
       </UCard>
     </template>
 
-    <UTable :data="users.users" :columns="columns">
-      <template #id-cell="{ row }">
-        <UButton
-          class="font-semibold"
-          variant="link"
-          :to="{ name: 'dashboard-users-detail', query: { user_id: row.original.id } }"
-          :label="row.original.id"
-        />
-      </template>
-      <template #role-cell="{ row }">
-        <UBadge color="error" class="me-2" v-if="row.original.is_blocked">{{ $t("common.user_role_disabled") }}</UBadge>
-        <UBadge variant="outline" color="success" v-else-if="row.original.is_admin">{{
-          $t("common.user_role_admin")
-        }}</UBadge>
-        <UBadge variant="outline" color="neutral" v-else>{{ $t("common.user_role_standard") }}</UBadge>
-      </template>
-      <template #actions-cell="{ row }">
-        <span v-if="row.original.id === currentUser.user?.id" class="text-sm text-muted">{{ $t("users.current") }}</span>
-        <template v-else>
-          <template v-if="!row.original.is_blocked">
+    <div class="space-y-4">
+      <div v-if="(users.users || []).length > 0" class="flex items-center justify-between gap-3">
+        <UInput
+          v-model="search"
+          icon="i-mdi-magnify"
+          :placeholder="$t('common.search')"
+          class="max-w-xs"
+        >
+          <template v-if="search" #trailing>
             <UButton
-              class="w-30"
-              v-if="row.original.is_admin"
-              variant="ghost"
-              color="error"
-              icon="i-mdi-account-tie-voice-off"
-              :label="$t('users.revoke_admin')"
-              :disabled="!!working"
-              :loading="!!working"
-              @click="updateUser(row.original.id, { is_admin: false })"
-            />
-            <UButton
-              class="w-30"
-              v-else
-              variant="ghost"
-              color="success"
-              icon="i-mdi-account-tie-voice"
-              :label="$t('users.assign_admin')"
-              :disabled="!!working"
-              :loading="!!working"
-              @click="updateUser(row.original.id, { is_admin: true })"
+              color="neutral"
+              variant="link"
+              size="xs"
+              icon="i-mdi-close"
+              :aria-label="$t('common.clear')"
+              @click="search = ''"
             />
           </template>
+        </UInput>
+        <UBadge variant="subtle" color="neutral">
+          {{ filteredUsers.length }}
+        </UBadge>
+      </div>
 
-          <UButton
-            class="ms-2 w-20"
-            v-if="row.original.is_blocked"
-            variant="ghost"
-            color="success"
-            icon="i-mdi-account-check"
-            :label="$t('users.enable')"
-            :disabled="!!working"
-            :loading="!!working"
-            @click="updateUser(row.original.id, { is_blocked: false })"
-          />
-          <UButton
-            class="ms-2 w-20"
-            v-else
-            variant="ghost"
-            color="error"
-            icon="i-mdi-account-cancel"
-            :label="$t('users.disable')"
-            :disabled="!!working"
-            :loading="!!working"
-            @click="updateUser(row.original.id, { is_blocked: true })"
-          />
-        </template>
-      </template>
-      <template #empty>
-        <div class="py-6 text-center text-sm text-muted">{{ $t("common.empty") }}</div>
-      </template>
-    </UTable>
+      <UCard :ui="uiTableCard">
+        <UTable :data="filteredUsers" :columns="columns">
+          <template #id-cell="{ row }">
+            <div class="flex items-center gap-1.5">
+              <UButton
+                class="font-semibold px-0"
+                variant="link"
+                :to="{ name: 'dashboard-users-detail', query: { user_id: row.original.id } }"
+                :label="row.original.id"
+              />
+              <UBadge v-if="row.original.id === currentUser.user?.id" variant="subtle" color="neutral" size="xs">
+                {{ $t("users.current") }}
+              </UBadge>
+            </div>
+          </template>
+          <template #role-cell="{ row }">
+            <UBadge color="error" v-if="row.original.is_blocked">{{ $t("common.user_role_disabled") }}</UBadge>
+            <UBadge variant="outline" color="success" v-else-if="row.original.is_admin">{{
+              $t("common.user_role_admin")
+            }}</UBadge>
+            <UBadge variant="outline" color="neutral" v-else>{{ $t("common.user_role_standard") }}</UBadge>
+          </template>
+          <template #visited_at-cell="{ row }">
+            <span class="text-xs text-muted">{{ formatTime(row.original.visited_at) || "—" }}</span>
+          </template>
+          <template #actions-cell="{ row }">
+            <div class="flex flex-wrap items-center justify-end gap-1">
+              <UButton
+                size="xs"
+                variant="ghost"
+                color="primary"
+                icon="i-mdi-server-shield"
+                :to="{ name: 'dashboard-users-detail', query: { user_id: row.original.id } }"
+                :label="$t('users.grants')"
+              />
+
+              <template v-if="row.original.id !== currentUser.user?.id">
+                <template v-if="!row.original.is_blocked">
+                  <UButton
+                    v-if="row.original.is_admin"
+                    size="xs"
+                    variant="ghost"
+                    color="error"
+                    icon="i-mdi-account-tie-voice-off"
+                    :label="$t('users.revoke_admin')"
+                    :disabled="!!working"
+                    @click="updateUser(row.original.id, { is_admin: false })"
+                  />
+                  <UButton
+                    v-else
+                    size="xs"
+                    variant="ghost"
+                    color="success"
+                    icon="i-mdi-account-tie-voice"
+                    :label="$t('users.assign_admin')"
+                    :disabled="!!working"
+                    @click="updateUser(row.original.id, { is_admin: true })"
+                  />
+                </template>
+
+                <UButton
+                  v-if="row.original.is_blocked"
+                  size="xs"
+                  variant="ghost"
+                  color="success"
+                  icon="i-mdi-account-check"
+                  :label="$t('users.enable')"
+                  :disabled="!!working"
+                  @click="updateUser(row.original.id, { is_blocked: false })"
+                />
+                <UButton
+                  v-else
+                  size="xs"
+                  variant="ghost"
+                  color="error"
+                  icon="i-mdi-account-cancel"
+                  :label="$t('users.disable')"
+                  :disabled="!!working"
+                  @click="updateUser(row.original.id, { is_blocked: true })"
+                />
+              </template>
+            </div>
+          </template>
+          <template #empty>
+            <div class="py-8 text-center text-sm text-muted">
+              {{ (users.users || []).length > 0 ? $t("common.no_matches") : $t("common.empty") }}
+            </div>
+          </template>
+        </UTable>
+      </UCard>
+    </div>
   </SkeletonDashboard>
 </template>

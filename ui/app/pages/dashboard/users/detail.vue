@@ -18,7 +18,7 @@ if (!userId) {
 
 const { data: grants, refresh: refreshGrants } = await useGrants(userId);
 
-const columns: TableColumn<any>[] = [
+const columns: TableColumn<BGrant>[] = [
   {
     accessorKey: "server_user",
     header: $t("common.server_user"),
@@ -37,37 +37,46 @@ const columns: TableColumn<any>[] = [
 ];
 
 const state = reactive<{
-  server_user?: string;
-  server_id?: string;
+  server_user: string;
+  server_id: string;
 }>({
   server_user: "*",
   server_id: "*",
 });
 
-const validate = (state: any): FormError[] => {
-  const errors = [];
-  if (!state.server_user) errors.push({ name: "server_user", message: $t("common.required") });
-  if (!state.server_id) errors.push({ name: "server_id", message: $t("common.required") });
+const validate = (formState: typeof state): FormError[] => {
+  const errors: FormError[] = [];
+  if (!formState.server_user.trim()) errors.push({ name: "server_user", message: $t("common.required") });
+  if (!formState.server_id.trim()) errors.push({ name: "server_id", message: $t("common.required") });
   return errors;
 };
 
 const working = ref(0);
 
-async function onSubmit(event: FormSubmitEvent<any>) {
+async function onSubmit(event: FormSubmitEvent<typeof state>) {
   await guardWorking(working, async () => {
     await $fetch("/backend/grants/create", {
       method: "POST",
-      body: { user_id: userId, ...event.data },
+      body: {
+        user_id: userId,
+        server_user: event.data.server_user.trim(),
+        server_id: event.data.server_id.trim(),
+      },
     });
 
     await refreshGrants();
+    useToast().add({ title: $t("grants.saved"), color: "success" });
   });
 }
 
-async function deleteGrant({ id, server_user, server_id }: { id: string; server_user: string; server_id: string }) {
-  if (!confirm(fill($t("grants.confirm_delete"), { target: `${server_user}@${server_id}` }))) {
-    return;
-  }
+async function deleteGrant({ id, server_user, server_id }: BGrant) {
+  const ok = await useConfirm({
+    title: $t("common.delete"),
+    description: fill($t("grants.confirm_delete"), { target: `${server_user}@${server_id}` }),
+    confirmLabel: $t("common.delete"),
+    confirmColor: "error",
+  });
+  if (!ok) return;
 
   await guardWorking(working, async () => {
     await $fetch("/backend/grants/delete", {
@@ -76,27 +85,48 @@ async function deleteGrant({ id, server_user, server_id }: { id: string; server_
     });
 
     await refreshGrants();
+    useToast().add({ title: $t("grants.deleted"), color: "success" });
   });
 }
 </script>
 
 <template>
   <SkeletonDashboard :title-name="$t('grants.title') + ' - ' + userId" title-icon="i-mdi-server-shield">
+    <template #actions>
+      <UButton
+        variant="ghost"
+        color="neutral"
+        icon="i-mdi-arrow-left"
+        :to="{ name: 'dashboard-users' }"
+        :label="$t('grants.back_to_users')"
+      />
+    </template>
+
     <template #left>
       <UCard :ui="uiCard">
         <template #header>
-          <div class="flex flex-row items-center">
-            <UIcon name="i-mdi-server-plus" class="me-1" />
+          <div class="flex flex-row items-center gap-1.5 font-medium">
+            <UIcon name="i-mdi-server-plus" class="size-4" />
             <span>{{ $t("grants.add_grant") }}</span>
           </div>
         </template>
         <UForm :validate="validate" :state="state" class="space-y-4" @submit="onSubmit">
           <UFormField :label="$t('common.server_user')" name="server_user">
-            <UInput v-model="state.server_user" />
+            <UInput
+              v-model="state.server_user"
+              :placeholder="$t('grants.server_user_placeholder')"
+              autocapitalize="off"
+              spellcheck="false"
+            />
           </UFormField>
 
           <UFormField :label="$t('common.server_id')" name="server_id">
-            <UInput v-model="state.server_id" />
+            <UInput
+              v-model="state.server_id"
+              :placeholder="$t('grants.server_id_placeholder')"
+              autocapitalize="off"
+              spellcheck="false"
+            />
           </UFormField>
 
           <UButton
@@ -107,29 +137,39 @@ async function deleteGrant({ id, server_user, server_id }: { id: string; server_
             :disabled="!!working"
           />
 
-          <p class="text-sm text-muted">{{ $t("grants.intro_asterisk") }}</p>
+          <p class="text-xs text-muted">{{ $t("grants.intro_asterisk") }}</p>
         </UForm>
       </UCard>
     </template>
 
-    <UTable :data="grants.grants" :columns="columns">
-      <template #created_at-cell="{ row }">
-        {{ formatTime(row.original.created_at) }}
-      </template>
-      <template #actions-cell="{ row }">
-        <UButton
-          variant="link"
-          color="error"
-          icon="i-mdi-trash"
-          :label="$t('common.delete')"
-          :disabled="!!working"
-          :loading="!!working"
-          @click="deleteGrant(row.original)"
-        />
-      </template>
-      <template #empty>
-        <div class="py-6 text-center text-sm text-muted">{{ $t("common.empty") }}</div>
-      </template>
-    </UTable>
+    <UCard :ui="uiTableCard">
+      <UTable :data="grants.grants" :columns="columns">
+        <template #server_user-cell="{ row }">
+          <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-elevated">{{ row.original.server_user }}</code>
+        </template>
+        <template #server_id-cell="{ row }">
+          <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-elevated">{{ row.original.server_id }}</code>
+        </template>
+        <template #created_at-cell="{ row }">
+          <span class="text-xs text-muted">{{ formatTime(row.original.created_at) }}</span>
+        </template>
+        <template #actions-cell="{ row }">
+          <div class="flex justify-end">
+            <UButton
+              size="xs"
+              variant="ghost"
+              color="error"
+              icon="i-mdi-trash"
+              :label="$t('common.delete')"
+              :disabled="!!working"
+              @click="deleteGrant(row.original)"
+            />
+          </div>
+        </template>
+        <template #empty>
+          <div class="py-8 text-center text-sm text-muted">{{ $t("common.empty") }}</div>
+        </template>
+      </UTable>
+    </UCard>
   </SkeletonDashboard>
 </template>
