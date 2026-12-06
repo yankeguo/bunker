@@ -297,6 +297,68 @@ func TestSSHSessionProxyPinsHostKey(t *testing.T) {
 	}
 }
 
+func TestSSHTargetDisconnectClosesClient(t *testing.T) {
+	db := openTestDB(t)
+	userKey := testSigner(t)
+	clientKey := testSigner(t)
+	insertUser(t, db, "alice", "secret1", false, false)
+	insertKey(t, db, "alice", "laptop", userKey.PublicKey())
+	insertGrant(t, db, "alice", "root", "web-1")
+
+	targetHost := testSigner(t)
+	cfg := &ssh.ServerConfig{
+		PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if conn.User() == "root" && bytes.Equal(key.Marshal(), clientKey.PublicKey().Marshal()) {
+				return &ssh.Permissions{}, nil
+			}
+			return nil, errors.New("denied")
+		},
+	}
+	cfg.AddHostKey(targetHost)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	targetClosed := make(chan struct{})
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		sc, chans, reqs, err := ssh.NewServerConn(conn, cfg)
+		if err != nil {
+			_ = conn.Close()
+			return
+		}
+		go ssh.DiscardRequests(reqs)
+		go func() {
+			for ch := range chans {
+				_ = ch.Reject(ssh.Prohibited, "closing")
+			}
+		}()
+		time.Sleep(50 * time.Millisecond)
+		_ = sc.Close()
+		close(targetClosed)
+	}()
+
+	insertServer(t, db, "web-1", ln.Addr().String())
+	bunker := startBunkerSSH(t, db, testSigner(t), clientKey)
+	client := dialBunker(t, bunker, userKey, "root@web-1")
+	defer client.Close()
+
+	<-targetClosed
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- client.Wait() }()
+	select {
+	case <-waitDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("client connection stayed open after target disconnected")
+	}
+}
+
 type fakeConnMeta struct {
 	user string
 	addr net.Addr

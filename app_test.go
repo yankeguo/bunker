@@ -178,6 +178,13 @@ func TestSignInSession(t *testing.T) {
 	}
 	rr = doJSON(t, h, http.MethodGet, "/backend/keys", "", cookieHeader(cookie))
 	requireStatus(t, rr, http.StatusUnauthorized)
+
+	// signing out with an already-revoked or missing token is idempotent and clears the cookie
+	out = doJSON(t, h, http.MethodPost, "/backend/sign_out", `{}`, cookieHeader(cookie))
+	requireStatus(t, out, http.StatusOK)
+	if tokenCookie(t, out).MaxAge >= 0 {
+		t.Fatalf("repeat sign-out cookie = %+v", tokenCookie(t, out))
+	}
 }
 
 func TestSignInRateLimitUsesClientIP(t *testing.T) {

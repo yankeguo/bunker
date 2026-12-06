@@ -28,20 +28,29 @@ func (h spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if name != "" {
 		if info, err := fs.Stat(h.fsys, name); err == nil {
 			if !info.IsDir() {
+				if strings.HasPrefix(name, "_nuxt/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else if strings.HasSuffix(name, ".html") {
+					w.Header().Set("Cache-Control", "no-cache")
+				}
 				h.fileServer.ServeHTTP(w, r)
 				return
 			}
 			if _, err = fs.Stat(h.fsys, path.Join(name, "index.html")); err == nil {
+				w.Header().Set("Cache-Control", "no-cache")
 				h.fileServer.ServeHTTP(w, r)
 				return
 			}
 		}
 
 		if buf, err := fs.ReadFile(h.fsys, "404.html"); err == nil {
+			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write(buf)
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(buf)
+			}
 			return
 		}
 
@@ -49,6 +58,7 @@ func (h spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.Header().Set("Cache-Control", "no-cache")
 	h.fileServer.ServeHTTP(w, r)
 }
 

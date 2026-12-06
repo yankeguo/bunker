@@ -230,6 +230,7 @@ func (s *SSHServer) HandleServerConn(conn net.Conn) {
 
 	log := s.log.With(
 		"remote_addr", conn.RemoteAddr().String(),
+		"user_id", userConn.Permissions.Extensions[sshExtKeyUserID],
 		"server_user", serverUser,
 		"server_address", serverAddress,
 		"server_id", userConn.Permissions.Extensions[sshExtKeyServerID],
@@ -345,6 +346,13 @@ func withDefaultSSHPort(address string) string {
 }
 
 func PipeSSH(log *slog.Logger, target *ssh.Client, userConn *ssh.ServerConn, chUserNewChannel <-chan ssh.NewChannel, chUserRequest <-chan *ssh.Request) {
+	// If the target connection drops (e.g. server reboot or idle timeout),
+	// close the client connection so PipeSSH does not hang waiting for channels.
+	go func() {
+		_ = target.Wait()
+		_ = userConn.Close()
+	}()
+
 	// handle user request for new channel
 	handleUserNewChannel := func(wg *sync.WaitGroup, userNewChannel ssh.NewChannel) {
 		defer wg.Done()

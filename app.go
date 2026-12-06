@@ -212,6 +212,9 @@ func (a *App) currentUser(r *http.Request) (token *model.Token, user *model.User
 		}
 		return
 	}
+	if cookie.Value == "" {
+		return
+	}
 
 	db := dao.Use(a.db)
 
@@ -382,14 +385,11 @@ func (a *App) routeSignIn(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (a *App) routeSignOut(w http.ResponseWriter, r *http.Request) error {
-	token, _, err := a.requireUser(r)
-	if err != nil {
-		return err
-	}
-
-	db := dao.Use(a.db)
-	if _, err = db.Token.Where(db.Token.ID.Eq(token.ID)).Delete(); err != nil {
-		return err
+	if cookie, err := r.Cookie("token"); err == nil && cookie.Value != "" {
+		db := dao.Use(a.db)
+		if _, err = db.Token.Where(db.Token.ID.Eq(cookie.Value)).Delete(); err != nil {
+			return err
+		}
 	}
 
 	http.SetCookie(w, a.sessionCookie(r, "", -1))
