@@ -71,7 +71,7 @@ Docker: `docker build .` — but the UI must be generated into `ui/.output/publi
 - The UI is Nuxt 4 with `@nuxt/ui` v4 and Tailwind CSS v4 (CSS-first, no
   `tailwind.config`). App source is under `ui/app/`. Do not move it back to the
   Nuxt 3 root layout or to `@nuxt/ui` v2 component APIs. Nuxt 4 requires Node
-  `^22.19.0 || ^24.11.0 || >=26`. `typescript` stays on 6.x because `vue-tsc`
+  `^22.22.3 || ^24.15.0 || >=26`. `typescript` stays on 6.x because `vue-tsc`
   3.x does not load TypeScript 7.
 - npm gates dependency install scripts; `esbuild`'s postinstall is approved via the
   `allowScripts` field in `ui/package.json`. Don't remove it.

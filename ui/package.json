@@ -11,20 +11,20 @@
     "postinstall": "nuxt prepare"
   },
   "devDependencies": {
-    "nuxt": "^4.5.2",
+    "nuxt": "^4.7.1",
     "typescript": "^6.0.3",
-    "vue": "^3.5.43",
-    "vue-router": "^5.3.1",
-    "vue-tsc": "^3.3.11"
+    "vue": "^3.5.47",
+    "vue-router": "^5.6.1",
+    "vue-tsc": "^3.4.0"
   },
   "dependencies": {
     "@iconify-json/heroicons": "^1.2.3",
     "@iconify-json/mdi": "^1.2.3",
     "@iconify-json/noto-v1": "^1.2.5",
-    "@iconify-json/simple-icons": "^1.2.97",
-    "@nuxt/ui": "^4.11.2",
+    "@iconify-json/simple-icons": "^1.2.105",
+    "@nuxt/ui": "^4.13.1",
     "@tailwindcss/typography": "^0.5.20",
-    "tailwindcss": "^4.3.3"
+    "tailwindcss": "^4.3.5"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
